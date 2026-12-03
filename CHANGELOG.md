@@ -2,7 +2,10 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-03
+
 - `RemoteOptions::align_ms`: every received link aims at one whole delay (its buffer is that minus its transit, at least `MIN_BUFFER_MS`), so audio made at the same moment on different nodes arrives together; links more than 10 ms off their target are corrected at once by dropping or adding silence. `LinkReport` gains `target_frames`, `aligned` and `sender_epoch_ns`.
+
 - `RemoteOptions::send_hold_ms`: holds sent frames to simulate a longer path (tests and demonstrations).
 
 ## [0.2.0] - 2026-12-03
