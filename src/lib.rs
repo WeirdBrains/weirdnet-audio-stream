@@ -8,11 +8,13 @@
 //! * Frames are codec-agnostic: the crate moves bytes and a [`CodecId`] and never decodes.
 //!   Raw PCM needs no codec ([`StreamInfo::pcm_f32`]). Streams and frames carry optional
 //!   opaque app metadata that the crate never reads.
+//! * [`clock`]: another node's clock offset by request and reply, and its drift by a line fit.
 //! * [`net`] serves a [`Hub`] of streams over weirdnet-net streams, with an authoriser per
 //!   subscription, and [`net::Subscriber`] connects to one, with [`Stats`] on arrival delay,
 //!   jitter and loss.
 #![forbid(unsafe_code)]
 
+pub mod clock;
 mod hub;
 pub mod net;
 mod source;
