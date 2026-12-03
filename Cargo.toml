@@ -27,6 +27,21 @@ tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
+weirdnet-audio-route = { version = "0.1", optional = true }
+weirdnet-audio-engine = { version = "0.5", optional = true }
+weirdnet-dsp = { version = "0.3", optional = true }
+
+[features]
+default = []
+# A remote executor for weirdnet-audio-route graphs over a weirdnet-audio-engine router.
+route = ["dep:weirdnet-audio-route", "dep:weirdnet-audio-engine", "dep:weirdnet-dsp"]
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+
+[[test]]
+name = "remote"
+required-features = ["route"]
+
+[package.metadata.docs.rs]
+features = ["route"]

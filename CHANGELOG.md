@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - `clock`: `serve_clock` and `measure` on `/weirdnet/audio-clock/1` (the offset of another node's clock from the exchange with the shortest round trip), and `DriftFit` (offset at any moment and drift in ppm by least squares).
+- `remote` (feature `route`): `RemoteExecutor`, a weirdnet-audio-route executor between a weirdnet-audio-engine 0.5 router and other nodes: sends through a router tap and a raw PCM stream (id = port id, `epoch_ns` parameter), receives through a subscription, the weirdnet-dsp 0.3 resampler, a playout level with a drift-following trim, and a router input; `LinkReport` per link (state with `Denied`, transit, buffer, delay, clock offset and drift, trim, loss).
 
 ## [0.1.0] - 2026-12-02
 
