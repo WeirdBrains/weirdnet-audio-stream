@@ -2,6 +2,10 @@
 
 Running log for [weirdnet-audio-stream](https://github.com/WeirdBrains/weirdnet-audio-stream), newest first. Shared rules: the collective `AGENTS.md` and this repo's [AGENTS.md](AGENTS.md).
 
+## 2026-12-03 - Released 0.2.0
+
+Tag v0.2.0, release commit 15e1815, published on crates.io after green CI on 6fa6a64. Next: the drum machine routes its output to a sink process with it (S2 proof, drummachine-live example `route_link`).
+
 ## 2026-12-03 - Clock and remote routing (S2)
 
 **What changed:** `clock` (offset by request and reply on `/weirdnet/audio-clock/1`, min round trip; `DriftFit`), and `remote` behind feature `route`: `RemoteExecutor` carries graph connections between a weirdnet-audio-engine router and other nodes (tap and publisher to send; subscriber, resampler, playout level with a PI trim on the buffer level, and router input to receive), with a `LinkReport` per link. The level is the middle of each 250 ms window's low and high marks, so bursty arrival (coarse timers) does not bias it; the integral holds while the trim is at its ±1000 ppm limit; the sender re-sends its `epoch_ns` every second so the transit estimate follows its audio clock. The subscription is gated by the hub's `StreamAuth`, so permissions refused by the sender show as `Denied`.
