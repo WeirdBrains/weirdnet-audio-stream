@@ -2,6 +2,10 @@
 
 Running log for [weirdnet-audio-stream](https://github.com/WeirdBrains/weirdnet-audio-stream), newest first. Shared rules: the collective `AGENTS.md` and this repo's [AGENTS.md](AGENTS.md).
 
+## 2026-12-03 - Released 0.3.1
+
+Tag v0.3.1, published on crates.io after green CI on 9837f8b: the sender epoch fix.
+
 ## 2026-12-03 - Fix: the sender epoch was one block early
 
 **What changed:** the send pump took the clock at the first sample as now minus everything read, the block just read included, so capture times were early by one sender block (5.3 ms at 256 frames). Matched senders cancelled out, mixed block sizes did not. It now counts only what was read before this read.
