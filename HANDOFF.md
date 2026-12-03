@@ -2,6 +2,14 @@
 
 Running log for [weirdnet-audio-stream](https://github.com/WeirdBrains/weirdnet-audio-stream), newest first. Shared rules: the collective `AGENTS.md` and this repo's [AGENTS.md](AGENTS.md).
 
+## 2026-12-03 - Alignment across links (for the S3 controller)
+
+**What changed:** `RemoteOptions::align_ms` gives every received link the same whole delay: its buffer is the delay minus its transit, at least `MIN_BUFFER_MS` (10 ms). A link more than 10 ms off its target is corrected at once, by dropping frames or adding silence; the trim does the rest. There is also `send_hold_ms`, which simulates a longer path. `LinkReport` gains `target_frames`, `aligned` and `sender_epoch_ns`.
+
+**Checks:** fmt, clippy, tests with `--features route`. tests/align.rs: two senders put clicks on 100 ms boundaries of their clocks (3 s and 5 s ahead); one path is held 30 ms. Without alignment the held path is 31.3 ms late; aligned at 80 ms it is 0.04 and 1.83 ms off in two runs (the test allows 3 ms), and both links report 80 ms ± 8.
+
+**Mistake on the way:** the first version of the test drained the two taps at different moments and compared positions counted from each drain, which made one tap look 8 to 11 ms early. The positions now count from each tap's creation.
+
 ## 2026-12-03 - Released 0.2.0
 
 Tag v0.2.0, release commit 15e1815, published on crates.io after green CI on 6fa6a64. Next: the drum machine routes its output to a sink process with it (S2 proof, drummachine-live example `route_link`).

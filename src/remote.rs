@@ -54,11 +54,27 @@ pub struct RemoteOptions {
     pub clock_every: Duration,
     /// How long to wait before trying a link again.
     pub retry: Duration,
+    /// Align every received link to this whole delay, milliseconds: each link's buffer becomes this minus its transit (at least
+    /// [`MIN_BUFFER_MS`]), so audio made at the same moment on different nodes leaves this router's inputs together. `None` keeps
+    /// [`RemoteOptions::playout_ms`] of buffer on every link.
+    pub align_ms: Option<f64>,
+    /// Holds every sent frame this long before sending it, milliseconds: a longer network path, for tests and demonstrations.
+    pub send_hold_ms: f64,
 }
+
+/// The least buffer a link keeps when aligning, milliseconds.
+pub const MIN_BUFFER_MS: f64 = 10.0;
 
 impl Default for RemoteOptions {
     fn default() -> Self {
-        RemoteOptions { playout_ms: 40.0, frame_frames: 240, clock_every: Duration::from_secs(2), retry: Duration::from_millis(250) }
+        RemoteOptions {
+            playout_ms: 40.0,
+            frame_frames: 240,
+            clock_every: Duration::from_secs(2),
+            retry: Duration::from_millis(250),
+            align_ms: None,
+            send_hold_ms: 0.0,
+        }
     }
 }
 
@@ -114,6 +130,12 @@ pub struct LinkReport {
     pub lost: u64,
     /// Receive: stream frames missing on arrival.
     pub gaps: u64,
+    /// Receive: the buffer the link aims at, frames at this router's rate.
+    pub target_frames: usize,
+    /// Receive: whether the link meets [`RemoteOptions::align_ms`] (false when its transit leaves less than [`MIN_BUFFER_MS`]).
+    pub aligned: Option<bool>,
+    /// Receive: the sender's clock at its stream's first sample, nanoseconds of the sender's clock.
+    pub sender_epoch_ns: Option<u64>,
 }
 
 impl LinkReport {
@@ -133,6 +155,9 @@ impl LinkReport {
             frames: 0,
             lost: 0,
             gaps: 0,
+            target_frames: 0,
+            aligned: None,
+            sender_epoch_ns: None,
         }
     }
 }
@@ -260,6 +285,7 @@ impl<Q: Message, R: Message> RemoteExecutor<Q, R> {
             config.sample_rate,
             config.channels,
             self.opts.frame_frames,
+            Duration::from_secs_f64(self.opts.send_hold_ms.max(0.0) / 1000.0),
             self.clock.clone(),
             self.hub.clone(),
             publisher.clone(),
@@ -368,6 +394,7 @@ async fn pump_send(
     rate: u32,
     channels: u16,
     frame_frames: usize,
+    hold: Duration,
     clock: ClockFn,
     hub: Arc<Hub>,
     slot: Arc<Mutex<Option<Publisher>>>,
@@ -385,8 +412,16 @@ async fn pump_send(
     let mut resend = tokio::time::Instant::now() + Duration::from_secs(1);
     let mut tick = tokio::time::interval(Duration::from_millis(2));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut held: std::collections::VecDeque<(tokio::time::Instant, Frame)> = std::collections::VecDeque::new();
     loop {
         tick.tick().await;
+        let now = tokio::time::Instant::now();
+        while held.front().is_some_and(|(at, _)| *at <= now) {
+            let (_, f) = held.pop_front().expect("a held frame");
+            if let Some(p) = lock(&slot).as_ref() {
+                let _ = p.send(f);
+            }
+        }
         let n = tap.read(&mut scratch);
         if n == 0 {
             continue;
@@ -413,7 +448,12 @@ async fn pump_send(
         acc.extend_from_slice(&scratch[..n]);
         let p = lock(&slot).clone().expect("published");
         while acc.len() >= per {
-            let _ = p.send(Frame::pcm_f32(seq, pts, channels, &acc[..per]));
+            let f = Frame::pcm_f32(seq, pts, channels, &acc[..per]);
+            if hold.is_zero() {
+                let _ = p.send(f);
+            } else {
+                held.push_back((now + hold, f));
+            }
             acc.drain(..per);
             seq += 1;
             pts += frame_frames as u64;
@@ -493,7 +533,21 @@ impl<Q: Message, R: Message> ReceiveLink<Q, R> {
         let (from_rate, from_ch) = (from_rate as u32, (from_ch as usize).max(1));
         let ch = usize::from(self.channels.max(1));
         let Ok(mut rs) = Resampler::new(from_rate, self.rate, self.channels) else { return "bad sample rates".into() };
-        let target = (self.opts.playout_ms * f64::from(self.rate) / 1000.0).max(1.0);
+        let per_ms = f64::from(self.rate) / 1000.0;
+        // the buffer to aim at, and whether that meets the alignment asked for
+        let aim = |transit: Option<f64>| -> (f64, Option<bool>) {
+            match (self.opts.align_ms, transit) {
+                (Some(a), Some(t)) => {
+                    let want = a - t;
+                    (want.max(MIN_BUFFER_MS) * per_ms, Some(want >= MIN_BUFFER_MS))
+                }
+                (Some(a), None) => ((a.max(MIN_BUFFER_MS)) * per_ms, None),
+                (None, _) => ((self.opts.playout_ms * per_ms).max(1.0), None),
+            }
+        };
+        let (mut target, mut aligned) = aim(None);
+        // frames still to drop after a hard correction down
+        let mut drop_owed = 0usize;
         let mut fit = DriftFit::new(16);
         fit.extend(first);
         let mut mapped = Vec::new();
@@ -562,6 +616,11 @@ impl<Q: Message, R: Message> ReceiveLink<Q, R> {
                 }
             }
             frames += u64::from(f.duration);
+            if drop_owed > 0 {
+                let n = drop_owed.min(produced.len() / ch);
+                produced.drain(..n * ch);
+                drop_owed -= n;
+            }
             let queued = self.input.queued() / ch;
             if !primed {
                 prime.extend_from_slice(&produced);
@@ -586,6 +645,17 @@ impl<Q: Message, R: Message> ReceiveLink<Q, R> {
                 window += f64::from(f.duration) / f64::from(from_rate);
                 if window >= 0.25 {
                     level += 0.5 * ((low + high) / 2.0 - level);
+                    (target, aligned) = aim(transit);
+                    // far off (the start, or a new alignment): correct at once, by dropping or by adding silence
+                    let dev = level - target;
+                    if dev.abs() > 10.0 * per_ms {
+                        if dev > 0.0 {
+                            drop_owed += dev as usize;
+                        } else {
+                            self.input.push(&vec![0.0; (-dev) as usize * ch]);
+                        }
+                        level = target;
+                    }
                     let err = (level - target) / target;
                     // proportional and integral, the integral held while the trim is at its limit and the error would push it further
                     let limit = MAX_TRIM / 10.0;
@@ -611,6 +681,9 @@ impl<Q: Message, R: Message> ReceiveLink<Q, R> {
             r.frames = frames;
             r.lost = self.input.lost();
             r.gaps = gaps;
+            r.target_frames = target as usize;
+            r.aligned = aligned;
+            r.sender_epoch_ns = epoch;
         }
     }
 }

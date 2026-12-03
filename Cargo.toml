@@ -45,3 +45,7 @@ required-features = ["route"]
 
 [package.metadata.docs.rs]
 features = ["route"]
+
+[[test]]
+name = "align"
+required-features = ["route"]
