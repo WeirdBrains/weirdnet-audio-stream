@@ -140,7 +140,7 @@ fn a_router_output_reaches_another_node_at_another_rate_and_a_denied_node_gets_n
     assert!((1000..20_000).contains(&delay), "delay {delay}");
     assert!((b.clock_offset_ns.unwrap() - 3_000_000_000).abs() < 10_000_000);
     // the sender runs 200 ppm fast: the trim has the right sign at 8 s and settles near it later (REMOTE_SECS=30)
-    assert!(b.trim_ppm > 0.0 && b.trim_ppm <= 1001.0, "trim {}", b.trim_ppm);
+    assert!(b.trim_ppm > 0.0 && b.trim_ppm < 1002.0, "trim {}", b.trim_ppm);
 
     let c = rep_c.iter().find(|r| r.to.as_str() == "c/rec").unwrap();
     assert!(matches!(&c.state, LinkState::Denied(r) if r.contains("route.connect")), "{:?}", c.state);

@@ -378,6 +378,11 @@ async fn pump_send(
     let mut scratch = vec![0.0f32; 8192 * ch];
     let mut acc: Vec<f32> = Vec::with_capacity(per * 4);
     let (mut seq, mut pts) = (0u64, 0u64);
+    // The clock at the first sample, as now minus what has been read so far; the smallest reading of each second is the one
+    // least delayed by this pump, and is sent again every second so receivers follow this side's audio clock.
+    let mut read = 0u64;
+    let mut best = u64::MAX;
+    let mut resend = tokio::time::Instant::now() + Duration::from_secs(1);
     let mut tick = tokio::time::interval(Duration::from_millis(2));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -386,14 +391,24 @@ async fn pump_send(
         if n == 0 {
             continue;
         }
-        if lock(&slot).is_none() {
-            // The first sample went in about as long ago as what was waiting lasts.
-            let epoch = clock().saturating_sub((n / ch) as u64 * 1_000_000_000 / u64::from(rate));
+        read += (n / ch) as u64;
+        let epoch = clock().saturating_sub(read * 1_000_000_000 / u64::from(rate));
+        best = best.min(epoch);
+        let info = |epoch: u64| {
             let mut info = StreamInfo::pcm_f32(port.as_str(), port.as_str(), rate, channels);
             info.params.push((EPOCH_PARAM.into(), epoch.to_string()));
-            let p = Publisher::new(info);
+            info
+        };
+        if lock(&slot).is_none() {
+            let p = Publisher::new(info(epoch));
             hub.publish(&p);
             *lock(&slot) = Some(p);
+        } else if tokio::time::Instant::now() >= resend {
+            if let Some(p) = lock(&slot).as_ref() {
+                p.set_info(info(best));
+            }
+            best = u64::MAX;
+            resend += Duration::from_secs(1);
         }
         acc.extend_from_slice(&scratch[..n]);
         let p = lock(&slot).clone().expect("published");
@@ -451,9 +466,11 @@ impl<Q: Message, R: Message> ReceiveLink<Q, R> {
                 tokio::time::sleep(self.opts.retry).await;
                 continue;
             };
+            // measured before subscribing, so frames do not pile up behind the first measurement
+            let first = clock::measure(&self.node, peer, &addrs, &self.clock, 5).await.ok();
             match Subscriber::connect(&self.node, peer, &addrs, &self.stream, SubscribeOptions::default()).await {
                 Ok(sub) => {
-                    let why = self.carry(sub, peer, &addrs).await;
+                    let why = self.carry(sub, peer, &addrs, first).await;
                     self.set_state(LinkState::Waiting(why));
                 }
                 Err(StreamError::Refused(r)) => {
@@ -468,16 +485,17 @@ impl<Q: Message, R: Message> ReceiveLink<Q, R> {
     }
 
     /// Carries one subscription until it ends; returns why it stopped.
-    async fn carry(&self, mut sub: Subscriber, peer: PeerId, addrs: &[Multiaddr]) -> String {
+    async fn carry(&self, mut sub: Subscriber, peer: PeerId, addrs: &[Multiaddr], first: Option<clock::ClockSample>) -> String {
         let info = sub.info().clone();
         let param = |k: &str| info.param(k).and_then(|v| v.parse::<u64>().ok());
         let (Some(from_rate), Some(from_ch)) = (param("sample_rate"), param("channels")) else { return "the stream is not raw PCM".into() };
-        let epoch = param(EPOCH_PARAM);
+        let mut epoch = param(EPOCH_PARAM);
         let (from_rate, from_ch) = (from_rate as u32, (from_ch as usize).max(1));
         let ch = usize::from(self.channels.max(1));
         let Ok(mut rs) = Resampler::new(from_rate, self.rate, self.channels) else { return "bad sample rates".into() };
         let target = (self.opts.playout_ms * f64::from(self.rate) / 1000.0).max(1.0);
         let mut fit = DriftFit::new(16);
+        fit.extend(first);
         let mut mapped = Vec::new();
         let mut out = vec![0.0f32; 4096 * ch];
         let mut prime: Vec<f32> = Vec::new();
@@ -488,7 +506,7 @@ impl<Q: Message, R: Message> ReceiveLink<Q, R> {
         // the trim averaged over about four seconds
         let mut mean_trim: Option<f64> = None;
         let mut transit: Option<f64> = None;
-        let mut next_clock = tokio::time::Instant::now();
+        let mut next_clock = tokio::time::Instant::now() + self.opts.clock_every;
         let mut gaps = 0u64;
         let mut frames = 0u64;
         self.set_state(LinkState::Live);
@@ -510,7 +528,14 @@ impl<Q: Message, R: Message> ReceiveLink<Q, R> {
                     gaps += missed;
                     continue;
                 }
-                StreamEvent::InfoChanged(_) => return "the stream changed".into(),
+                StreamEvent::InfoChanged(i) => {
+                    let same = |k: &str| i.param(k) == info.param(k);
+                    if !(same("sample_rate") && same("channels") && i.codec == info.codec) {
+                        return "the stream's format changed".into();
+                    }
+                    epoch = i.param(EPOCH_PARAM).and_then(|v| v.parse().ok());
+                    continue;
+                }
                 StreamEvent::Ended => return "the stream ended".into(),
             };
             let now = (self.clock)();
@@ -552,8 +577,8 @@ impl<Q: Message, R: Message> ReceiveLink<Q, R> {
                 // ran dry: build the buffer up again
                 primed = false;
                 prime.extend_from_slice(&produced);
-            } else if queued as f64 > target * 4.0 {
-                // far too much (the sender burst or this side stalled): drop this frame
+            } else if queued as f64 > target * 2.0 {
+                // far too much (a backlog arrived at once, or this side stalled): drop this frame rather than add delay
             } else {
                 self.input.push(&produced);
                 low = low.min(queued as f64);
@@ -562,8 +587,13 @@ impl<Q: Message, R: Message> ReceiveLink<Q, R> {
                 if window >= 0.25 {
                     level += 0.5 * ((low + high) / 2.0 - level);
                     let err = (level - target) / target;
-                    integral = (integral + err * window).clamp(-1.0, 1.0);
-                    let trim = (1.0 - 2e-2 * err - 2.5e-3 * integral).clamp(1.0 - MAX_TRIM / 10.0, 1.0 + MAX_TRIM / 10.0);
+                    // proportional and integral, the integral held while the trim is at its limit and the error would push it further
+                    let limit = MAX_TRIM / 10.0;
+                    let raw = 1.0 - 2e-2 * err - 2.5e-3 * integral;
+                    if (raw - 1.0).abs() < limit || (raw > 1.0) == (err > 0.0) {
+                        integral = (integral + err * window).clamp(-1.0, 1.0);
+                    }
+                    let trim = (1.0 - 2e-2 * err - 2.5e-3 * integral).clamp(1.0 - limit, 1.0 + limit);
                     rs.set_trim(trim);
                     let ppm = (1.0 / trim - 1.0) * 1e6;
                     mean_trim = Some(mean_trim.map_or(ppm, |m| m + 0.0625 * (ppm - m)));

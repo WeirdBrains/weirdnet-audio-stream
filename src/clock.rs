@@ -123,6 +123,13 @@ impl DriftFit {
         }
     }
 
+    /// Adds samples.
+    pub fn extend(&mut self, samples: impl IntoIterator<Item = ClockSample>) {
+        for s in samples {
+            self.push(s);
+        }
+    }
+
     /// Samples held.
     pub fn len(&self) -> usize {
         self.samples.len()
