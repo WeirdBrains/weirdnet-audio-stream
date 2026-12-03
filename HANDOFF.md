@@ -2,6 +2,10 @@
 
 Running log for [weirdnet-audio-stream](https://github.com/WeirdBrains/weirdnet-audio-stream), newest first. Shared rules: the collective `AGENTS.md` and this repo's [AGENTS.md](AGENTS.md).
 
+## 2026-12-02 - Released 0.1.0
+
+Tag v0.1.0, release commit 2ef2681, published on crates.io after green CI on f9af83f.
+
 ## 2026-12-02 - First version
 
 **What changed:** the whole crate: `StreamInfo`, `Frame` (raw PCM helpers), `Publisher` and `Listener` with bounded queues and overflow policies, `MemorySource` and `Recording`, `Stats`, the `wire` format, and `net` (`Hub`, `serve`, `Subscriber`, `StreamAuth`) on weirdnet-net streams.
