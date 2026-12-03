@@ -111,7 +111,9 @@ pub struct LinkReport {
     pub dir: LinkDir,
     /// The state. A send is live while anyone listens to its port.
     pub state: LinkState,
-    /// Receive: how long a sample takes from the sender's router to arrival here (clock offset removed), milliseconds.
+    /// Receive: how long a sample takes from the sender's router to arrival here (clock offset removed), milliseconds. A sample
+    /// stands for the moment its block started plus its place in the block, and blocks are rendered ahead, so a fast path can
+    /// show slightly below zero.
     pub transit_ms: Option<f64>,
     /// Receive: frames queued for playout, at this router's rate.
     pub buffer_frames: usize,
@@ -405,8 +407,10 @@ async fn pump_send(
     let mut scratch = vec![0.0f32; 8192 * ch];
     let mut acc: Vec<f32> = Vec::with_capacity(per * 4);
     let (mut seq, mut pts) = (0u64, 0u64);
-    // The clock at the first sample, as now minus what has been read so far; the smallest reading of each second is the one
-    // least delayed by this pump, and is sent again every second so receivers follow this side's audio clock.
+    // The clock at the first sample: a block's samples are all made when the block is rendered, so the newest block read now
+    // was made about now, and the first sample as long before as everything read earlier lasts. The smallest reading of each
+    // second is the one least delayed by this pump (one block read right after it was rendered), and is sent again every
+    // second so receivers follow this side's audio clock.
     let mut read = 0u64;
     let mut best = u64::MAX;
     let mut resend = tokio::time::Instant::now() + Duration::from_secs(1);
@@ -426,8 +430,8 @@ async fn pump_send(
         if n == 0 {
             continue;
         }
-        read += (n / ch) as u64;
         let epoch = clock().saturating_sub(read * 1_000_000_000 / u64::from(rate));
+        read += (n / ch) as u64;
         best = best.min(epoch);
         let info = |epoch: u64| {
             let mut info = StreamInfo::pcm_f32(port.as_str(), port.as_str(), rate, channels);

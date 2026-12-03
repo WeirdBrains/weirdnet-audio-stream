@@ -2,6 +2,12 @@
 
 Running log for [weirdnet-audio-stream](https://github.com/WeirdBrains/weirdnet-audio-stream), newest first. Shared rules: the collective `AGENTS.md` and this repo's [AGENTS.md](AGENTS.md).
 
+## 2026-12-03 - Fix: the sender epoch was one block early
+
+**What changed:** the send pump took the clock at the first sample as now minus everything read, the block just read included, so capture times were early by one sender block (5.3 ms at 256 frames). Matched senders cancelled out, mixed block sizes did not. It now counts only what was read before this read.
+
+**Checks:** tests/align.rs now gives its senders 128- and 512-frame blocks: aligned, the held path is 1.7 and 2.1 ms off in two runs (limit 3 ms); with the old code it is 9.6 ms off and the test fails.
+
 ## 2026-12-03 - Released 0.3.0
 
 Tag v0.3.0, published on crates.io after green CI on c31dc8c. The SongNotes controller (S3) aligns its received links with `align_ms`.

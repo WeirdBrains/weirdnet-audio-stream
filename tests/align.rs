@@ -27,9 +27,8 @@ fn addr(n: &N) -> Vec<Multiaddr> {
     vec![n.reachable_addrs().iter().find(|a| a.contains("/127.0.0.1/") && !a.contains("p2p-circuit")).expect("a loopback address").parse().unwrap()]
 }
 
-fn device(mut audio: RouterAudio, rate: u32, stop: Arc<AtomicBool>) -> std::thread::JoinHandle<()> {
+fn device(mut audio: RouterAudio, rate: u32, block: usize, stop: Arc<AtomicBool>) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
-        let block = 128;
         let mut buf = vec![0.0f32; block * 2];
         let start = Instant::now();
         let mut done = 0u64;
@@ -98,7 +97,8 @@ fn run(align: Option<f64>) -> (f64, Vec<LinkReport>) {
     let stop = Arc::new(AtomicBool::new(false));
     let mut threads = Vec::new();
     let mut senders = Vec::new();
-    for (name, n, ahead_s, hold) in [("a", &na, 3u64, 0.0), ("b", &nb, 5u64, 30.0)] {
+    // the senders' devices use different block sizes, so a capture time off by a block would show
+    for (name, n, ahead_s, hold, block) in [("a", &na, 3u64, 0.0, 128), ("b", &nb, 5u64, 30.0, 512)] {
         // each sender's clock is a whole number of seconds off, so its 100 ms boundaries are the same moments
         let clock: ClockFn = {
             let base = base.clone();
@@ -109,7 +109,7 @@ fn run(align: Option<f64>) -> (f64, Vec<LinkReport>) {
         let opts = RemoteOptions { send_hold_ms: hold, ..Default::default() };
         let e =
             RemoteExecutor::start(n.clone(), Arc::new(Mutex::new(c)), peers.clone(), Arc::new(AllowAll), clock, rt.handle().clone(), opts).unwrap();
-        threads.push(device(a, 48_000, stop.clone()));
+        threads.push(device(a, 48_000, block, stop.clone()));
         senders.push(e);
     }
     let (mut c, a) = router(SinkConfig::new(48_000, 2));
@@ -118,7 +118,7 @@ fn run(align: Option<f64>) -> (f64, Vec<LinkReport>) {
     let opts = RemoteOptions { align_ms: align, ..Default::default() };
     let mut ec =
         RemoteExecutor::start(nc.clone(), Arc::new(Mutex::new(c)), peers, Arc::new(AllowAll), base.clone(), rt.handle().clone(), opts).unwrap();
-    threads.push(device(a, 48_000, stop.clone()));
+    threads.push(device(a, 48_000, 256, stop.clone()));
 
     let mut g = Graph::new();
     for (from, to) in [("a", "a"), ("b", "b")] {

@@ -135,7 +135,8 @@ fn a_router_output_reaches_another_node_at_another_rate_and_a_denied_node_gets_n
     let b = rep_b.iter().find(|r| r.to.as_str() == "b/rec").unwrap();
     assert_eq!(b.state, LinkState::Live);
     let transit = b.transit_ms.unwrap();
-    assert!((0.0..100.0).contains(&transit), "transit {transit}");
+    // a block is rendered ahead of the moments its later samples stand for, so a fast path can show a little below zero
+    assert!((-15.0..100.0).contains(&transit), "transit {transit}");
     let delay = b.delay_frames.unwrap();
     assert!((1000..20_000).contains(&delay), "delay {delay}");
     assert!((b.clock_offset_ns.unwrap() - 3_000_000_000).abs() < 10_000_000);
