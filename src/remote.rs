@@ -106,7 +106,7 @@ pub struct LinkReport {
     /// Receive: how much faster the sender's clock runs, parts per million.
     pub clock_drift_ppm: Option<f64>,
     /// Receive: how much faster the sender's audio runs than this router's, as the resampler trim holding the buffer level
-    /// shows it, parts per million.
+    /// shows it averaged over about four seconds, parts per million.
     pub trim_ppm: f64,
     /// Frames carried.
     pub frames: u64,
@@ -483,6 +483,10 @@ impl<Q: Message, R: Message> ReceiveLink<Q, R> {
         let mut prime: Vec<f32> = Vec::new();
         let mut primed = false;
         let (mut level, mut integral) = (target, 0.0f64);
+        // the queue's low and high marks over a window: their middle is the level whatever the arrival bursts look like
+        let (mut low, mut high, mut window) = (f64::MAX, 0.0f64, 0.0f64);
+        // the trim averaged over about four seconds
+        let mut mean_trim: Option<f64> = None;
         let mut transit: Option<f64> = None;
         let mut next_clock = tokio::time::Instant::now();
         let mut gaps = 0u64;
@@ -542,6 +546,7 @@ impl<Q: Message, R: Message> ReceiveLink<Q, R> {
                     primed = true;
                     level = target;
                     integral = 0.0;
+                    (low, high, window) = (f64::MAX, 0.0, 0.0);
                 }
             } else if queued == 0 {
                 // ran dry: build the buffer up again
@@ -551,12 +556,19 @@ impl<Q: Message, R: Message> ReceiveLink<Q, R> {
                 // far too much (the sender burst or this side stalled): drop this frame
             } else {
                 self.input.push(&produced);
-                let dt = f64::from(f.duration) / f64::from(from_rate);
-                level += 0.05 * (queued as f64 - level);
-                let err = (level - target) / target;
-                integral = (integral + err * dt).clamp(-1.0, 1.0);
-                let trim = (1.0 - 2e-2 * err - 2.5e-3 * integral).clamp(1.0 - MAX_TRIM / 10.0, 1.0 + MAX_TRIM / 10.0);
-                rs.set_trim(trim);
+                low = low.min(queued as f64);
+                high = high.max((queued + produced.len() / ch) as f64);
+                window += f64::from(f.duration) / f64::from(from_rate);
+                if window >= 0.25 {
+                    level += 0.5 * ((low + high) / 2.0 - level);
+                    let err = (level - target) / target;
+                    integral = (integral + err * window).clamp(-1.0, 1.0);
+                    let trim = (1.0 - 2e-2 * err - 2.5e-3 * integral).clamp(1.0 - MAX_TRIM / 10.0, 1.0 + MAX_TRIM / 10.0);
+                    rs.set_trim(trim);
+                    let ppm = (1.0 / trim - 1.0) * 1e6;
+                    mean_trim = Some(mean_trim.map_or(ppm, |m| m + 0.0625 * (ppm - m)));
+                    (low, high, window) = (f64::MAX, 0.0, 0.0);
+                }
             }
             let mut r = lock(&self.report);
             r.state = LinkState::Live;
@@ -565,7 +577,7 @@ impl<Q: Message, R: Message> ReceiveLink<Q, R> {
             r.delay_frames = transit.map(|t| (t / 1000.0 * f64::from(self.rate) + queued as f64 + rs.pending() * rs.ratio()).max(0.0).round() as u32);
             r.clock_offset_ns = fit.offset_at(now);
             r.clock_drift_ppm = fit.drift_ppm();
-            r.trim_ppm = (1.0 / rs.trim() - 1.0) * 1e6;
+            r.trim_ppm = mean_trim.unwrap_or(0.0);
             r.frames = frames;
             r.lost = self.input.lost();
             r.gaps = gaps;
