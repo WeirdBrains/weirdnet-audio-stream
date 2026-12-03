@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-03
+
 - Fixed: the sender's `epoch_ns` was one block early (it counted the block just read as already past), so capture times were early by the sender's block length; senders with different block sizes did not line up exactly.
 
 ## [0.3.0] - 2026-12-03
