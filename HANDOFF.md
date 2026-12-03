@@ -2,6 +2,10 @@
 
 Running log for [weirdnet-audio-stream](https://github.com/WeirdBrains/weirdnet-audio-stream), newest first. Shared rules: the collective `AGENTS.md` and this repo's [AGENTS.md](AGENTS.md).
 
+## 2026-12-03 - Released 0.3.0
+
+Tag v0.3.0, published on crates.io after green CI on c31dc8c. The SongNotes controller (S3) aligns its received links with `align_ms`.
+
 ## 2026-12-03 - Alignment across links (for the S3 controller)
 
 **What changed:** `RemoteOptions::align_ms` gives every received link the same whole delay: its buffer is the delay minus its transit, at least `MIN_BUFFER_MS` (10 ms). A link more than 10 ms off its target is corrected at once, by dropping frames or adding silence; the trim does the rest. There is also `send_hold_ms`, which simulates a longer path. `LinkReport` gains `target_frames`, `aligned` and `sender_epoch_ns`.
