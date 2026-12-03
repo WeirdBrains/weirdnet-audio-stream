@@ -1,0 +1,32 @@
+[package]
+name = "weirdnet-audio-stream"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99"
+description = "General-purpose audio streaming for Weirdnet: publish and subscribe to live or recorded streams of codec-agnostic frames, many listeners with their own bounded queues, seeking, arrival statistics and per-subscription authorisation."
+authors = ["Weird Brains LLC"]
+license = "BSD-3-Clause"
+repository = "https://github.com/WeirdBrains/weirdnet-audio-stream"
+documentation = "https://docs.rs/weirdnet-audio-stream"
+readme = "README.md"
+keywords = ["audio", "streaming", "p2p", "pcm", "weirdnet"]
+categories = ["multimedia::audio", "network-programming"]
+include = ["src/**", "examples/**", "README.md", "CHANGELOG.md", "LICENSE"]
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+
+[dependencies]
+weirdnet-net = "0.8.2"
+futures = "0.3"
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
