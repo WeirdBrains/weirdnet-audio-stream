@@ -49,7 +49,7 @@ fn device(mut audio: RouterAudio, rate: u32, ppm: f64, stop: Arc<AtomicBool>) ->
 fn sine(rate: u32) -> weirdnet_audio_engine::RenderFn {
     let mut t = 0u64;
     Box::new(move |out: &mut [f32]| {
-        for f in out.chunks_exact_mut(2) {
+        for f in out.as_chunks_mut::<2>().0 {
             let v = 0.5 * (t as f32 * 440.0 * std::f32::consts::TAU / rate as f32).sin();
             f[0] = v;
             f[1] = v;
@@ -149,7 +149,7 @@ fn a_router_output_reaches_another_node_at_another_rate_and_a_denied_node_gets_n
     let tail = &got[n.saturating_sub(44_100 * 2)..n];
     let peak = tail.iter().fold(0.0f32, |m, s| m.max(s.abs()));
     assert!(peak > 0.4 && peak < 0.6, "peak {peak}");
-    let crossings = tail.chunks_exact(2).collect::<Vec<_>>().windows(2).filter(|w| w[0][0] < 0.0 && w[1][0] >= 0.0).count();
+    let crossings = tail.as_chunks::<2>().0.windows(2).filter(|w| w[0][0] < 0.0 && w[1][0] >= 0.0).count();
     assert!((430..=450).contains(&crossings), "crossings {crossings}");
     let mut got_c = vec![0.0f32; 44_100 * 2 * 10];
     let nc_ = tap_c.read(&mut got_c);
