@@ -6,7 +6,7 @@ Running log for [weirdnet-audio-stream](https://github.com/WeirdBrains/weirdnet-
 
 **What changed:** the send pump took the clock at the first sample as now minus everything read, the block just read included, so capture times were early by one sender block (5.3 ms at 256 frames). Matched senders cancelled out, mixed block sizes did not. It now counts only what was read before this read.
 
-**Checks:** tests/align.rs now gives its senders 128- and 512-frame blocks: aligned, the held path is 1.7 and 2.1 ms off in two runs (limit 3 ms); with the old code it is 9.6 ms off and the test fails.
+**Checks:** tests/align.rs now gives its senders 128- and 512-frame blocks: aligned, the held path is 1.7 and 2.1 ms off in two runs (limit 3 ms); with the old code it is 9.6 ms off and the test fails. The real-time tests keep their tight timing bounds on Linux only (or with `WEIRDNET_TIMING_TESTS=1`): on the macOS and Windows CI runners the 0.3.0 alignment test came out 6.3 and 11.5 ms off and the 8-second trim was −380 ppm, so there they check behaviour with wide bounds. 0ee3f27 (after the 0.3.0 release) and 1cdcc23 failed CI that way.
 
 ## 2026-12-03 - Released 0.3.0
 
