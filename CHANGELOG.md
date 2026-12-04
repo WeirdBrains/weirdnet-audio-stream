@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Deprecated. This crate is now `weirdnet-streaming`; 0.3.2 re-exports it whole, a patch because the API is only added to, so every `^0.3` dependent picks it up (the 0.3 API unchanged, `route` forwarded) so existing dependents keep compiling. The code, tests and example moved there.
+
 ## [0.3.1] - 2026-12-03
 
 - Fixed: the sender's `epoch_ns` was one block early (it counted the block just read as already past), so capture times were early by the sender's block length; senders with different block sizes did not line up exactly.
