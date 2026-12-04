@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-04
+
 - Deprecated. This crate is now `weirdnet-streaming`; 0.3.2 re-exports it whole, a patch because the API is only added to, so every `^0.3` dependent picks it up (the 0.3 API unchanged, `route` forwarded) so existing dependents keep compiling. The code, tests and example moved there.
 
 ## [0.3.1] - 2026-12-03
