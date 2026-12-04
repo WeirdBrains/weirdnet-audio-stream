@@ -2,6 +2,10 @@
 
 Running log for [weirdnet-audio-stream](https://github.com/WeirdBrains/weirdnet-audio-stream), newest first. Shared rules: the collective `AGENTS.md` and this repo's [AGENTS.md](AGENTS.md).
 
+## 2026-12-04 - Released 0.3.2: now a re-export of weirdnet-streaming
+
+Tag v0.3.2, published on crates.io after green CI on f19df34. The code, tests and example moved to [weirdnet-streaming](https://github.com/WeirdBrains/weirdnet-streaming) 0.1.0; this crate re-exports it whole and forwards `route`. It is a patch because the API is only added to, so every `^0.3` dependent picks it up and shares types with the new crate. The deprecation is in the description, the README, the crate docs and the crates.io maintenance badge (rustc cannot warn on a `pub use`).
+
 ## 2026-12-03 - Released 0.3.1
 
 Tag v0.3.1, published on crates.io after green CI on 9837f8b: the sender epoch fix.
